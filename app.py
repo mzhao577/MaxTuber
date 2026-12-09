@@ -28,20 +28,24 @@ DATE_DAYS = {"Today": 1, "Last 3 days": 3, "Last 7 days": 7, "Last 30 days": 30}
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 # Sidebar category order. Categories come from the "category" field in data/channels.json.
+# Max's four categories come first; the rest follow by size. The first CATEGORIES_VISIBLE
+# are always shown in the sidebar, the rest sit behind the "..." row.
 CATEGORY_ORDER = [
     "Technology",
     "Spiritual",
     "Entertainment",
     "Travel Vlog",
     "News & Politics",
-    "Finance & Business",
     "Music",
-    "Science & Education",
     "Lifestyle",
+    "Science & Education",
+    "Finance & Business",
     "Sports & Games",
     "Other",
 ]
 DEFAULT_CATEGORY = "Other"
+# How many categories are listed in the sidebar before the "..." (show more) row.
+CATEGORIES_VISIBLE = 6
 
 st.set_page_config(
     page_title=APP_NAME,
@@ -145,8 +149,25 @@ def set_page(p: int) -> None:
     st.session_state.page = p
 
 
+def toggle_category(cat: str) -> None:
+    sel = list(st.session_state.get("categories_sel") or [])
+    if cat in sel:
+        sel.remove(cat)
+    else:
+        sel.append(cat)
+    st.session_state.categories_sel = sel
+
+
+def clear_categories() -> None:
+    st.session_state.categories_sel = []
+
+
+def set_cats_expanded(expanded: bool) -> None:
+    st.session_state.cats_expanded = expanded
+
+
 def reset_filters() -> None:
-    for k in ("search", "categories_sel", "channels_sel", "show_shorts", "date_choice", "custom_range"):
+    for k in ("search", "categories_sel", "cats_expanded", "channels_sel", "show_shorts", "date_choice", "custom_range"):
         st.session_state.pop(k, None)
     st.session_state.page = 1
 
@@ -184,6 +205,27 @@ div[class*="st-key-card_"] { gap: .35rem !important; }
 div[class*="st-key-card_"] button { padding-top: .2rem; padding-bottom: .2rem; min-height: 2rem; }
 div[class*="st-key-card_playing_"] .mt-thumb { outline: 3px solid #ff0033; outline-offset: 2px; }
 
+/* Sidebar category list: compact rows, label on the left, check mark on the right */
+div[class*="st-key-catlist"] { gap: 0 !important; }
+div[class*="st-key-catlist"] button {
+  justify-content: flex-start !important;
+  text-align: left !important;
+  min-height: 2.15rem;
+  padding: .2rem .6rem !important;
+  border-radius: 8px !important;
+}
+/* Label on the left, check icon on the right */
+div[class*="st-key-catlist"] button [data-has-shortcut] {
+  display: flex !important; width: 100% !important; justify-content: space-between !important;
+  align-items: center;
+}
+div[class*="st-key-catlist"] button [data-has-shortcut] > span:first-child { flex: 1 1 auto; }
+div[class*="st-key-catlist"] button [data-has-shortcut] > span:first-child p { text-align: left !important; }
+div[class*="st-key-catrow_on_"] button { background: #fff0f2 !important; font-weight: 600; }
+div[class*="st-key-catmore_"] button, div[class*="st-key-catless_"] button { color: #333 !important; font-weight: 600; }
+.mt-catlabel { font-size: .875rem; margin: .4rem 0 .1rem 0; }
+.mt-catlabel span { color: #767676; font-weight: 400; }
+
 /* Pagination: one compact row, even on phones */
 div[class*="st-key-pager_"] button { white-space: nowrap; min-width: 5.5rem; }
 
@@ -204,26 +246,68 @@ def sidebar_filters(names: dict[str, str], cats: dict[str, str]) -> dict:
             "Search", key="search", placeholder="Title or channel", persist_state="session"
         )
 
-        # Categories (from data/channels.json). Nothing selected = all categories.
+        # Categories (from data/channels.json), listed one per row. Nothing selected = all.
         counts: dict[str, int] = {}
         for cid in names:
             cat = cats.get(cid, DEFAULT_CATEGORY)
             counts[cat] = counts.get(cat, 0) + 1
         cat_options = ordered_categories(set(counts))
-        if "categories_sel" in st.session_state:
-            st.session_state.categories_sel = [
-                c for c in st.session_state.categories_sel if c in cat_options
-            ]
-        sel_cats = st.multiselect(
-            "Categories",
-            options=cat_options,
-            format_func=lambda c: f"{c} ({counts.get(c, 0)})",
-            key="categories_sel",
-            placeholder="All categories",
-            persist_state="session",
-            help="Pick one or more categories to narrow the feed and the Channels list. "
-            "Leave empty for all categories.",
+        sel_cats = [c for c in (st.session_state.get("categories_sel") or []) if c in cat_options]
+        st.session_state.categories_sel = sel_cats
+        sel_set = set(sel_cats)
+        expanded = bool(st.session_state.get("cats_expanded", False))
+
+        st.html(
+            '<div class="mt-catlabel">Categories'
+            + (f' <span>· {len(sel_cats)} selected</span>' if sel_cats else ' <span>· all</span>')
+            + "</div>"
         )
+        with st.container(key="catlist"):
+            st.button(
+                "All categories",
+                key="catrow_on_all" if not sel_cats else "catrow_all",
+                icon=":material/check:" if not sel_cats else None,
+                icon_position="right",
+                type="tertiary",
+                width="stretch",
+                on_click=clear_categories,
+                help="Show uploads from every category",
+            )
+            visible = cat_options if expanded else cat_options[:CATEGORIES_VISIBLE]
+            for i, cat in enumerate(visible):
+                on = cat in sel_set
+                st.button(
+                    f"{cat} ({counts.get(cat, 0)})",
+                    key=f"catrow_on_{i}" if on else f"catrow_{i}",
+                    icon=":material/check:" if on else None,
+                    icon_position="right",
+                    type="tertiary",
+                    width="stretch",
+                    on_click=toggle_category,
+                    args=(cat,),
+                )
+            hidden = cat_options[CATEGORIES_VISIBLE:]
+            if hidden and not expanded:
+                hidden_sel = sum(c in sel_set for c in hidden)
+                label = "..." + (f"  ({hidden_sel} selected)" if hidden_sel else "")
+                st.button(
+                    label,
+                    key="catmore_btn",
+                    type="tertiary",
+                    width="stretch",
+                    on_click=set_cats_expanded,
+                    args=(True,),
+                    help=f"Show {len(hidden)} more categories",
+                )
+            elif hidden and expanded:
+                st.button(
+                    "Show less",
+                    key="catless_btn",
+                    type="tertiary",
+                    width="stretch",
+                    on_click=set_cats_expanded,
+                    args=(False,),
+                )
 
         options = sorted(names.keys(), key=lambda cid: names[cid].casefold())
         if sel_cats:

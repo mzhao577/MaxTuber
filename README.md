@@ -18,10 +18,10 @@ subscribes to. There are no recommendations, trending videos, or other sources.
   | Entertainment | 25 |
   | Travel Vlog | 12 |
   | News & Politics | 39 |
-  | Finance & Business | 12 |
   | Music | 33 |
-  | Science & Education | 26 |
   | Lifestyle | 28 |
+  | Science & Education | 26 |
+  | Finance & Business | 12 |
   | Sports & Games | 11 |
   | Other | 13 |
 - **Shorts:** detected from each feed entry's link (`/shorts/<id>` = Short). Shorts are hidden by
@@ -32,9 +32,14 @@ subscribes to. There are no recommendations, trending videos, or other sources.
 - Responsive grid of video cards (4 columns on desktop, 1 on phones), newest first, 30 per page.
 - **▶ Play** opens the video at the top of the page in a privacy-enhanced
   `youtube-nocookie.com` embed, with an **Open on YouTube** fallback link.
-- Sidebar filters: search (title or channel), **Categories** multiselect (leave empty for all categories;
-  choosing categories also narrows the Channels list), channel multiselect, Show Shorts toggle,
+- Sidebar filters: search (title or channel), a **Categories** list, channel multiselect, Show Shorts toggle,
   and an upload-date filter (Any time, Today, last 3 / 7 / 30 days, custom range).
+- **Categories list:** each category is its own tappable row, e.g. "Spiritual (39)". Tap a row to select or
+  deselect it (a ✓ marks selected rows; several can be selected). **All categories** clears the selection.
+  The first 6 categories are always shown; the rest are behind a **"..."** row. Tap "..." to expand the list
+  and **Show less** to collapse it again. A hidden category that is selected stays selected when collapsed,
+  and the "..." row then shows e.g. "... (1 selected)". Nothing selected means all categories. Choosing
+  categories narrows both the video grid and the Channels list.
 - **↻ Refresh** button fetches fresh uploads. Otherwise results are cached for 30 minutes.
 - Header shows the last update time (US Eastern) plus channel and video counts.
 
