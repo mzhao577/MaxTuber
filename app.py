@@ -27,6 +27,22 @@ DATE_DAYS = {"Today": 1, "Last 3 days": 3, "Last 7 days": 7, "Last 30 days": 30}
 
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
+# Sidebar category order. Categories come from the "category" field in data/channels.json.
+CATEGORY_ORDER = [
+    "Technology",
+    "Spiritual",
+    "Entertainment",
+    "Travel Vlog",
+    "News & Politics",
+    "Finance & Business",
+    "Music",
+    "Science & Education",
+    "Lifestyle",
+    "Sports & Games",
+    "Other",
+]
+DEFAULT_CATEGORY = "Other"
+
 st.set_page_config(
     page_title=APP_NAME,
     page_icon="▶️",
@@ -44,6 +60,18 @@ def load_feed() -> dict:
 @st.cache_data(show_spinner=False)
 def channel_names() -> dict[str, str]:
     return {c["channel_id"]: c["name"] for c in load_channels()}
+
+
+@st.cache_data(show_spinner=False)
+def channel_categories() -> dict[str, str]:
+    return {c["channel_id"]: c.get("category") or DEFAULT_CATEGORY for c in load_channels()}
+
+
+def ordered_categories(cats: set[str]) -> list[str]:
+    """Known categories in CATEGORY_ORDER, then any new ones found in the data."""
+    known = [c for c in CATEGORY_ORDER if c in cats]
+    extra = sorted(cats - set(CATEGORY_ORDER), key=str.casefold)
+    return known + extra
 
 
 # ---------------------------------------------------------------- helpers
@@ -118,7 +146,7 @@ def set_page(p: int) -> None:
 
 
 def reset_filters() -> None:
-    for k in ("search", "channels_sel", "show_shorts", "date_choice", "custom_range"):
+    for k in ("search", "categories_sel", "channels_sel", "show_shorts", "date_choice", "custom_range"):
         st.session_state.pop(k, None)
     st.session_state.page = 1
 
@@ -146,6 +174,8 @@ CSS = """
   min-height: 2.6em; }
 .mt-meta { color: #606060; font-size: .85rem; margin-top: .15rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-cat { display: inline-block; font-size: .72rem; font-weight: 600; color: #555;
+  background: #f1f1f1; border-radius: 6px; padding: 1px 7px; margin-top: .35rem; }
 #mt-player-anchor { scroll-margin-top: 4rem; }
 .mt-player-title { font-size: 1.25rem; font-weight: 700; line-height: 1.3; margin-bottom: .2rem; }
 .mt-player-meta { color: #606060; font-size: .92rem; margin-bottom: .5rem; }
@@ -167,13 +197,44 @@ div[class*="st-key-pager_"] button { white-space: nowrap; min-width: 5.5rem; }
 
 
 # ---------------------------------------------------------------- sidebar
-def sidebar_filters(names: dict[str, str]) -> dict:
+def sidebar_filters(names: dict[str, str], cats: dict[str, str]) -> dict:
     with st.sidebar:
         st.markdown(f"### {APP_NAME} filters")
         search = st.text_input(
             "Search", key="search", placeholder="Title or channel", persist_state="session"
         )
+
+        # Categories (from data/channels.json). Nothing selected = all categories.
+        counts: dict[str, int] = {}
+        for cid in names:
+            cat = cats.get(cid, DEFAULT_CATEGORY)
+            counts[cat] = counts.get(cat, 0) + 1
+        cat_options = ordered_categories(set(counts))
+        if "categories_sel" in st.session_state:
+            st.session_state.categories_sel = [
+                c for c in st.session_state.categories_sel if c in cat_options
+            ]
+        sel_cats = st.multiselect(
+            "Categories",
+            options=cat_options,
+            format_func=lambda c: f"{c} ({counts.get(c, 0)})",
+            key="categories_sel",
+            placeholder="All categories",
+            persist_state="session",
+            help="Pick one or more categories to narrow the feed and the Channels list. "
+            "Leave empty for all categories.",
+        )
+
         options = sorted(names.keys(), key=lambda cid: names[cid].casefold())
+        if sel_cats:
+            wanted_cats = set(sel_cats)
+            options = [cid for cid in options if cats.get(cid, DEFAULT_CATEGORY) in wanted_cats]
+            # Drop previously picked channels that are outside the chosen categories.
+            if "channels_sel" in st.session_state:
+                allowed = set(options)
+                st.session_state.channels_sel = [
+                    cid for cid in st.session_state.channels_sel if cid in allowed
+                ]
         selected = st.multiselect(
             "Channels",
             options=options,
@@ -206,6 +267,7 @@ def sidebar_filters(names: dict[str, str]) -> dict:
         )
     return {
         "search": (search or "").strip(),
+        "categories": list(sel_cats or []),
         "channels": list(selected or []),
         "show_shorts": bool(show_shorts),
         "date_choice": date_choice,
@@ -217,6 +279,9 @@ def apply_filters(videos: list[dict], f: dict) -> list[dict]:
     out = videos
     if not f["show_shorts"]:
         out = [v for v in out if not v["is_short"]]
+    if f.get("categories"):
+        wanted_cats = set(f["categories"])
+        out = [v for v in out if v.get("category", DEFAULT_CATEGORY) in wanted_cats]
     if f["channels"]:
         wanted = set(f["channels"])
         out = [v for v in out if v["channel_id"] in wanted]
@@ -345,6 +410,7 @@ def render_card(v: dict, now: datetime, playing: bool) -> None:
               </div>
               <div class="mt-title" title="{esc(v['title'])}">{esc(v['title'])}</div>
               <div class="mt-meta" title="{esc(exact)}">{esc(v['channel_name'])} · {esc(rel)}</div>
+              <div><span class="mt-cat">{esc(v.get('category', DEFAULT_CATEGORY))}</span></div>
             </div>
             """
         )
@@ -393,12 +459,15 @@ def main() -> None:
     with st.spinner("Loading the newest uploads from your channels…"):
         feed = load_feed()
     names = channel_names()
+    cats = channel_categories()
     videos = feed["videos"]
+    for v in videos:
+        v["category"] = cats.get(v["channel_id"], DEFAULT_CATEGORY)
     by_id = {v["video_id"]: v for v in videos}
     now = datetime.now(timezone.utc)
 
     render_header(feed)
-    filters = sidebar_filters(names)
+    filters = sidebar_filters(names, cats)
 
     playing = st.session_state.playing
     if playing and playing in by_id:
@@ -413,6 +482,7 @@ def main() -> None:
     # Reset to page 1 whenever the filters change.
     sig = (
         filters["search"],
+        tuple(filters["categories"]),
         tuple(filters["channels"]),
         filters["show_shorts"],
         filters["date_choice"],
@@ -454,4 +524,3 @@ def main() -> None:
 
 
 main()
-
